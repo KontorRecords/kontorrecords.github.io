@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Revenue Report Tool</title>
+    <!-- Tailwind CSS für modernes Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS für Excel/ODS -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- PapaParse für zickige Semicolon-CSVs -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen p-4 md:p-8 font-sans relative">
+
+    <!-- Lade-Overlay -->
+    <div id="loader" class="hidden fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
+        <svg class="animate-spin h-12 w-12 text-sky-400 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <h2 class="text-xl font-bold text-white">Dateien werden verarbeitet...</h2>
+        <p class="text-slate-400 text-sm mt-2">Das kann bei großen Dateien einen Moment dauern.</p>
+    </div>
+
+    <div class="max-w-7xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="border-b border-slate-700 pb-4 flex justify-between items-end">
+            <div>
+                <h1 class="text-3xl font-bold text-sky-400">Revenue Report Tool</h1>
+                <p class="text-slate-400 text-sm mt-1">Auswertung von Kontor Royalty Statements</p>
+            </div>
+            <div id="controls" class="hidden flex items-center gap-4">
+                <button id="export-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors flex items-center space-x-2">
+                    <span>Excel-Bericht herunterladen</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Drag & Drop Zone -->
+        <div id="drop-zone" class="border-2 border-dashed border-slate-600 hover:border-sky-400 bg-slate-800/50 rounded-xl p-8 text-center cursor-pointer transition-colors">
+            <svg class="mx-auto h-12 w-12 text-slate-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+            </svg>
+            <p class="text-lg font-medium">Abrechnungsdateien hierher ziehen oder <span class="text-sky-400 underline">durchsuchen</span></p>
+            <p class="text-xs text-slate-500 mt-1">Unterstützt .xlsx, .xls, .ods, .csv (Mehrfachauswahl möglich)</p>
+            <input type="file" id="file-input" multiple accept=".xlsx,.xls,.ods,.csv" class="hidden">
+        </div>
+
+        <!-- Results Dashboard -->
+        <div id="dashboard" class="hidden space-y-6">
+            
+            <!-- Overview Cards -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4" id="overview-cards"></div>
+
+            <!-- Track Suche -->
+            <div class="bg-slate-800 rounded-xl p-5 border border-sky-900/50 shadow-lg shadow-sky-900/20">
+                <div class="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-4">
+                    <h2 class="text-xl font-bold text-sky-400">Track & Künstler Suche</h2>
+                    <input type="text" id="track-search" placeholder="Suche nach Künstler, Titel oder ISRC..." class="w-full md:w-96 bg-slate-900 border border-slate-600 focus:border-sky-400 rounded-lg px-4 py-2 text-sm focus:outline-none transition-colors">
+                </div>
+                <div class="overflow-x-auto max-h-64 overflow-y-auto">
+                    <table class="w-full text-left text-sm" id="search-results-table">
+                        <thead class="text-xs uppercase bg-slate-900/80 text-slate-400 sticky top-0">
+                            <tr>
+                                <th class="p-3">Künstler</th>
+                                <th class="p-3">Track</th>
+                                <th class="p-3">ISRC</th>
+                                <th class="p-3 text-right">Umsatz</th>
+                                <th class="p-3 text-right">Units</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-700/50">
+                            <tr><td colspan="5" class="text-center p-4 text-slate-500">Tippe oben, um in allen Daten zu suchen...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Top Tracks Table -->
+            <div class="bg-slate-800 rounded-xl p-5 border border-slate-700">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-bold text-sky-400" id="top-tracks-title">Top Tracks</h2>
+                    <div class="flex items-center space-x-2">
+                        <label for="top-n" class="text-sm font-medium text-slate-400">Anzeigen:</label>
+                        <input type="number" id="top-n" value="20" min="5" max="100" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-center w-16 text-sky-400 text-sm focus:outline-none focus:border-sky-400">
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm" id="top-tracks-table">
+                        <thead class="text-xs uppercase bg-slate-900/50 text-slate-400 border-b border-slate-700">
+                            <tr>
+                                <th class="p-3 text-right w-12">#</th>
+                                <th class="p-3">Künstler</th>
+                                <th class="p-3">Track</th>
+                                <th class="p-3 text-right">Umsatz</th>
+                                <th class="p-3 text-right">Units</th>
+                                <th class="p-3 text-right">% Gesamt</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-700/50"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Breakdowns Grid (Künstler, Plattform & Land) -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                <!-- Künstler (Jetzt mit Top Track) -->
+                <div class="bg-slate-800 rounded-xl p-5 border border-slate-700">
+                    <h2 class="text-xl font-bold mb-4 text-sky-400">Top Künstler</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm" id="artist-table">
+                            <thead class="text-xs uppercase bg-slate-900/50 text-slate-400 border-b border-slate-700">
+                                <tr>
+                                    <th class="p-3 text-right w-8">#</th>
+                                    <th class="p-3">Künstler</th>
+                                    <th class="p-3">Top Track</th>
+                                    <th class="p-3 text-right">Umsatz</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-700/50"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Plattform -->
+                <div class="bg-slate-800 rounded-xl p-5 border border-slate-700">
+                    <h2 class="text-xl font-bold mb-4 text-sky-400">Top Plattformen</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm" id="platform-table">
+                            <thead class="text-xs uppercase bg-slate-900/50 text-slate-400 border-b border-slate-700">
+                                <tr>
+                                    <th class="p-3 text-right w-8">#</th>
+                                    <th class="p-3">Plattform</th>
+                                    <th class="p-3 text-right">Umsatz</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-700/50"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Land -->
+                <div class="bg-slate-800 rounded-xl p-5 border border-slate-700">
+                    <h2 class="text-xl font-bold mb-4 text-sky-400">Top Länder</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm" id="country-table">
+                            <thead class="text-xs uppercase bg-slate-900/50 text-slate-400 border-b border-slate-700">
+                                <tr>
+                                    <th class="p-3 text-right w-8">#</th>
+                                    <th class="p-3">Land</th>
+                                    <th class="p-3 text-right">Umsatz</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-700/50"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Anomalies -->
+            <div class="bg-slate-800 rounded-xl p-5 border border-slate-700" id="anomalies-container">
+                <h2 class="text-xl font-bold mb-2 text-amber-400">Auffälligkeiten / Korrekturen</h2>
+                <p class="text-xs text-slate-400 mb-4" id="anomalies-summary"></p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm" id="anomalies-table">
+                        <thead class="text-xs uppercase bg-slate-900/50 text-slate-400 border-b border-slate-700">
+                            <tr>
+                                <th class="p-3">Künstler</th>
+                                <th class="p-3">Track</th>
+                                <th class="p-3">Plattform</th>
+                                <th class="p-3 text-right">Umsatz</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-700/50"></tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const HEADER_MAP = {
+            "Artist": "artist",
+            "Produkttitel": "title",
+            "ISRC": "isrc",
+            "Labelname": "label",
+            "DMB Retailer Name": "platform",
+            "DMB Store Name": "store",
+            "Vertriebsgebiet": "country",
+            "Verkaufsperiode": "period",
+            "Abrechnungsmenge": "units",
+            "Nettoerlös": "netRevenue",
+            "Lizenzbetrag Kunde": "clientRevenue"
+        };
+
+        let processedData = null;
+
+        // UI Event Listeners
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const loader = document.getElementById('loader');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-sky-400'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-sky-400'));
+        
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-sky-400');
+            handleFilesUIWrapper(e.dataTransfer.files);
+        });
+        
+        fileInput.addEventListener('change', (e) => handleFilesUIWrapper(e.target.files));
+        document.getElementById('top-n').addEventListener('input', () => renderDashboard());
+        document.getElementById('export-btn').addEventListener('click', () => exportToExcel());
+        
+        // Live Search Logic
+        document.getElementById('track-search').addEventListener('input', (e) => {
+            const term = e.target.value.toLowerCase().trim();
+            const tbody = document.querySelector('#search-results-table tbody');
+            
+            if (!processedData) return;
+            
+            if (!term) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center p-4 text-slate-500">Tippe oben, um in allen Daten zu suchen...</td></tr>';
+                return;
+            }
+
+            const results = processedData.tracks.filter(t => 
+                t.artist.toLowerCase().includes(term) || 
+                t.title.toLowerCase().includes(term) || 
+                (t.isrc && t.isrc.toLowerCase().includes(term))
+            ).slice(0, 50);
+
+            if (results.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center p-4 text-slate-500">Keine Treffer gefunden.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = results.map(t => `
+                <tr class="hover:bg-slate-700/30">
+                    <td class="p-3 font-medium">${t.artist}</td>
+                    <td class="p-3 text-slate-300">${t.title}</td>
+                    <td class="p-3 text-slate-500 font-mono text-xs">${t.isrc || '-'}</td>
+                    <td class="p-3 text-right font-semibold text-emerald-400">${euro(t.revenue)}</td>
+                    <td class="p-3 text-right font-mono">${t.units.toLocaleString('de-DE')}</td>
+                </tr>
+            `).join('');
+        });
+
+        // Helper: Robuster Nummer-Parser (fix für CSV-Komma-Chaos)
+        function parseGermanNumber(val) {
+            if (typeof val === 'number') return val;
+            if (!val) return 0;
+            
+            // Währungszeichen, Leerzeichen und Anführungszeichen entfernen
+            let str = String(val).trim().replace(/€/g, '').replace(/\s/g, '').replace(/"/g, '');
+            
+            const commas = (str.match(/,/g) || []).length;
+            const dots = (str.match(/\./g) || []).length;
+
+            if (commas === 1 && dots <= 1) {
+                // Deutsch: "1.234,56" oder "1234,56"
+                if (dots === 1 && str.indexOf('.') < str.indexOf(',')) {
+                    str = str.replace(/\./g, '').replace(',', '.');
+                } else if (dots === 0) {
+                    str = str.replace(',', '.');
+                } else {
+                    // Komisch formatiert (US-Style mit Komma)
+                    str = str.replace(/,/g, ''); 
+                }
+            } else if (dots === 1 && commas === 0) {
+                // US-Format: 1234.56 -> So lassen
+            } else {
+                // Notfall-Fallback
+                str = str.replace(/\./g, '').replace(',', '.'); 
+            }
+
+            let num = parseFloat(str);
+            return isNaN(num) ? 0 : num;
+        }
+
+        function euro(val) {
+            return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(val);
+        }
+
+        async function handleFilesUIWrapper(files) {
+            if (!files.length) return;
+            loader.classList.remove('hidden'); 
+            
+            setTimeout(async () => {
+                await processFiles(files);
+                loader.classList.add('hidden'); 
+            }, 50);
+        }
+
+        async function processFiles(files) {
+            let allRows = [];
+
+            for (let file of files) {
+                let rawJson = [];
+
+                // CATCH CSV FILES SPECIFICALLY
+                if (file.name.toLowerCase().endsWith('.csv')) {
+                    rawJson = await new Promise((resolve) => {
+                        Papa.parse(file, {
+                            encoding: "ISO-8859-1", // Standard-Encoding für deutsche CSVs aus Excel
+                            delimiter: ";",         // Zwingend Semicolon benutzen!
+                            skipEmptyLines: true,
+                            complete: function(results) {
+                                resolve(results.data);
+                            },
+                            error: function() {
+                                resolve([]);
+                            }
+                        });
+                    });
+                } else {
+                    // Excel (.xlsx, .xls) oder ODS
+                    const data = await file.arrayBuffer();
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    rawJson = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+                }
+
+                // Finde Header-Zeile (Sucht nach "ISRC")
+                let headerIdx = rawJson.findIndex(row => row && row.some && row.some(cell => String(cell).trim().toLowerCase() === 'isrc'));
+                if (headerIdx === -1) continue;
+
+                const headers = rawJson[headerIdx].map(h => String(h).trim());
+                const rows = rawJson.slice(headerIdx + 1);
+
+                rows.forEach(row => {
+                    let obj = { sourceFile: file.name };
+                    let hasData = false;
+
+                    headers.forEach((h, idx) => {
+                        const mappedKey = HEADER_MAP[h];
+                        if (mappedKey && row[idx] !== undefined) {
+                            let val = row[idx];
+                            if (['units', 'netRevenue', 'clientRevenue'].includes(mappedKey)) {
+                                val = parseGermanNumber(val);
+                            }
+                            obj[mappedKey] = val;
+                            if (val !== null && String(val).trim() !== "") hasData = true;
+                        }
+                    });
+
+                    if (hasData && obj.title && obj.clientRevenue !== undefined && !isNaN(obj.clientRevenue)) {
+                        allRows.push(obj);
+                    }
+                });
+            }
+
+            if (allRows.length > 0) {
+                calculateData(allRows);
+            } else {
+                alert("Keine gültigen Abrechnungsdaten in den ausgewählten Dateien gefunden.");
+            }
+        }
+
+        function calculateData(rows) {
+            const totalRevenue = rows.reduce((acc, r) => acc + (r.clientRevenue || 0), 0);
+            const totalUnits = rows.reduce((acc, r) => acc + (r.units || 0), 0);
+            
+            // Tracks
+            const trackMap = {};
+            rows.forEach(r => {
+                const key = `${r.artist || ''}_${r.title || ''}_${r.isrc || ''}`;
+                if (!trackMap[key]) {
+                    trackMap[key] = { artist: r.artist || 'Unbekannt', title: r.title || 'Unbekannt', isrc: r.isrc, revenue: 0, units: 0 };
+                }
+                trackMap[key].revenue += (r.clientRevenue || 0);
+                trackMap[key].units += (r.units || 0);
+            });
+            const tracks = Object.values(trackMap).sort((a, b) => b.revenue - a.revenue);
+
+            // Grouping Helper (Für Plattform & Land)
+            const groupBy = (key) => {
+                const map = {};
+                rows.forEach(r => {
+                    const groupVal = r[key] || 'Unbekannt';
+                    if (!map[groupVal]) map[groupVal] = { name: groupVal, revenue: 0, units: 0 };
+                    map[groupVal].revenue += (r.clientRevenue || 0);
+                    map[groupVal].units += (r.units || 0);
+                });
+                return Object.values(map).sort((a, b) => b.revenue - a.revenue);
+            };
+
+            // Künstler Gruppierung (inklusive Top Track Findung)
+            const artistMap = {};
+            rows.forEach(r => {
+                const artist = r.artist || 'Unbekannt';
+                const trackTitle = r.title || 'Unbekannt';
+                const revenue = r.clientRevenue || 0;
+                
+                if (!artistMap[artist]) {
+                    artistMap[artist] = { name: artist, revenue: 0, units: 0, tracks: {} };
+                }
+                artistMap[artist].revenue += revenue;
+                artistMap[artist].units += (r.units || 0);
+                
+                if (!artistMap[artist].tracks[trackTitle]) {
+                    artistMap[artist].tracks[trackTitle] = 0;
+                }
+                artistMap[artist].tracks[trackTitle] += revenue;
+            });
+
+            // Errechne den stärksten Track pro Künstler
+            const byArtist = Object.values(artistMap).map(a => {
+                let topTrack = '-';
+                let maxRev = -Infinity;
+                for (const [title, rev] of Object.entries(a.tracks)) {
+                    if (rev > maxRev) {
+                        maxRev = rev;
+                        topTrack = title;
+                    }
+                }
+                a.topTrack = topTrack;
+                return a;
+            }).sort((a, b) => b.revenue - a.revenue);
+
+            const byPlatform = groupBy('platform');
+            const byCountry = groupBy('country');
+            const anomalies = rows.filter(r => r.clientRevenue < 0).sort((a, b) => a.clientRevenue - b.clientRevenue);
+
+            processedData = {
+                rows, totalRevenue, totalUnits, tracks,
+                byArtist, byPlatform, byCountry, anomalies
+            };
+
+            document.getElementById('controls').classList.remove('hidden');
+            document.getElementById('dashboard').classList.remove('hidden');
+            
+            document.getElementById('track-search').value = '';
+            document.querySelector('#search-results-table tbody').innerHTML = '<tr><td colspan="5" class="text-center p-4 text-slate-500">Tippe oben, um in allen Daten zu suchen...</td></tr>';
+            
+            renderDashboard();
+        }
+
+        function renderDashboard() {
+            if (!processedData) return;
+            const topN = parseInt(document.getElementById('top-n').value) || 20;
+
+            // Cards
+            document.getElementById('overview-cards').innerHTML = `
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700">
+                    <p class="text-xs text-slate-400">Gesamtumsatz</p>
+                    <p class="text-2xl font-bold text-emerald-400 mt-1">${euro(processedData.totalRevenue)}</p>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700">
+                    <p class="text-xs text-slate-400">Gesamte Units</p>
+                    <p class="text-2xl font-bold text-sky-400 mt-1">${processedData.totalUnits.toLocaleString('de-DE')}</p>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700">
+                    <p class="text-xs text-slate-400">Einzigartige Tracks</p>
+                    <p class="text-2xl font-bold text-indigo-400 mt-1">${processedData.tracks.length.toLocaleString('de-DE')}</p>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-xl border border-slate-700">
+                    <p class="text-xs text-slate-400">Analysierte Zeilen</p>
+                    <p class="text-2xl font-bold text-purple-400 mt-1">${processedData.rows.length.toLocaleString('de-DE')}</p>
+                </div>
+            `;
+
+            // Top Tracks
+            document.getElementById('top-tracks-title').innerText = `Top ${topN} Tracks`;
+            document.querySelector('#top-tracks-table tbody').innerHTML = processedData.tracks.slice(0, topN).map((t, idx) => `
+                <tr class="hover:bg-slate-700/30">
+                    <td class="p-3 text-right font-mono text-slate-500">${idx + 1}</td>
+                    <td class="p-3 font-medium">${t.artist}</td>
+                    <td class="p-3 text-slate-300">${t.title}</td>
+                    <td class="p-3 text-right font-semibold text-emerald-400">${euro(t.revenue)}</td>
+                    <td class="p-3 text-right font-mono">${t.units.toLocaleString('de-DE')}</td>
+                    <td class="p-3 text-right text-slate-400">${((t.revenue / processedData.totalRevenue) * 100).toFixed(1)}%</td>
+                </tr>
+            `).join('');
+
+            // Artist Table (mit Top Track Info)
+            document.querySelector('#artist-table tbody').innerHTML = processedData.byArtist.slice(0, 10).map((a, idx) => `
+                <tr class="hover:bg-slate-700/30">
+                    <td class="p-3 text-right font-mono text-slate-500">${idx + 1}</td>
+                    <td class="p-3 font-medium">${a.name}</td>
+                    <td class="p-3 text-slate-400 text-xs truncate max-w-[150px]" title="${a.topTrack}">${a.topTrack}</td>
+                    <td class="p-3 text-right font-semibold text-emerald-400">${euro(a.revenue)}</td>
+                </tr>
+            `).join('');
+
+            // Platform
+            document.querySelector('#platform-table tbody').innerHTML = processedData.byPlatform.slice(0, 10).map((p, idx) => `
+                <tr class="hover:bg-slate-700/30">
+                    <td class="p-3 text-right font-mono text-slate-500">${idx + 1}</td>
+                    <td class="p-3 font-medium">${p.name}</td>
+                    <td class="p-3 text-right font-semibold text-emerald-400">${euro(p.revenue)}</td>
+                </tr>
+            `).join('');
+
+            // Country
+            document.querySelector('#country-table tbody').innerHTML = processedData.byCountry.slice(0, 10).map((c, idx) => `
+                <tr class="hover:bg-slate-700/30">
+                    <td class="p-3 text-right font-mono text-slate-500">${idx + 1}</td>
+                    <td class="p-3 font-medium">${c.name}</td>
+                    <td class="p-3 text-right font-semibold text-emerald-400">${euro(c.revenue)}</td>
+                </tr>
+            `).join('');
+
+            // Anomalies
+            const summary = document.getElementById('anomalies-summary');
+            const anomaliesTbody = document.querySelector('#anomalies-table tbody');
+            if (processedData.anomalies.length === 0) {
+                summary.innerText = "Keine Abzüge / negative Umsätze gefunden.";
+                anomaliesTbody.innerHTML = '';
+            } else {
+                const totalNeg = processedData.anomalies.reduce((a, b) => a + b.clientRevenue, 0);
+                summary.innerText = `${processedData.anomalies.length} Zeilen mit negativem Umsatz (${euro(totalNeg)} Gesamt). Top 5:`;
+                anomaliesTbody.innerHTML = processedData.anomalies.slice(0, 5).map(a => `
+                    <tr class="hover:bg-slate-700/30">
+                        <td class="p-3 font-medium">${a.artist || '-'}</td>
+                        <td class="p-3 text-slate-300">${a.title || '-'}</td>
+                        <td class="p-3 text-slate-400">${a.platform || '-'}</td>
+                        <td class="p-3 text-right font-semibold text-rose-400">${euro(a.clientRevenue)}</td>
+                    </tr>
+                `).join('');
+            }
+        }
+
+        function exportToExcel() {
+            if (!processedData) return;
+            const wb = XLSX.utils.book_new();
+
+            const overviewData = [
+                ["Generiert", new Date().toLocaleString('de-DE')],
+                ["Gesamtumsatz (€)", processedData.totalRevenue],
+                ["Gesamte Units", processedData.totalUnits],
+                ["Einzigartige Tracks", processedData.tracks.length],
+                ["Analysierte Zeilen", processedData.rows.length]
+            ];
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Revenue Report — Übersicht"], [], ...overviewData]), "Overview");
+
+            const tracksData = processedData.tracks.map((t, i) => ({
+                Rank: i + 1, Artist: t.artist, Track: t.title, ISRC: t.isrc,
+                Revenue: t.revenue, Units: t.units, "% of Total": (t.revenue / processedData.totalRevenue)
+            }));
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tracksData), "Top Tracks");
+
+            const artistData = processedData.byArtist.map((a, i) => ({
+                Rank: i + 1, Artist: a.name, "Top Track": a.topTrack, Revenue: a.revenue, Units: a.units, "% of Total": (a.revenue / processedData.totalRevenue)
+            }));
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(artistData), "By Artist");
+
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(processedData.byPlatform.map(p => ({ Platform: p.name, Revenue: p.revenue, Units: p.units }))), "By Platform");
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(processedData.byCountry.map(c => ({ Country: c.name, Revenue: c.revenue, Units: c.units }))), "By Country");
+
+            XLSX.writeFile(wb, `Revenue_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        }
+    </script>
+</body>
+</html>
